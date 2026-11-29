@@ -804,7 +804,7 @@
       </div>
 
       <!-- QUICK ADD ITEM BAR -->
-      <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm grid grid-cols-1 sm:grid-cols-6 gap-2.5 items-end">
+      <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm grid grid-cols-1 sm:grid-cols-7 gap-2.5 items-end">
         <div>
           <label class="block text-[11px] font-bold mb-1">Database Table</label>
           <select id="catNewType" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-bold">
@@ -822,7 +822,11 @@
           <input type="text" id="catNewName" placeholder="Description" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700" />
         </div>
         <div>
-          <label class="block text-[11px] font-bold mb-1">Unit Price / Rate (LKR)</label>
+          <label class="block text-[11px] font-bold mb-1">Buy Price (LKR)</label>
+          <input type="number" id="catNewBuyPrice" min="0" value="0" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold mb-1">Sale Price / Rate (LKR)</label>
           <input type="number" id="catNewPrice" min="0" value="0" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700" />
         </div>
         <div class="flex gap-2">
@@ -1262,6 +1266,21 @@
             <button type="button" onclick="restoreDefaultDataset()" class="w-full py-2 rounded-xl text-xs font-bold bg-amber-600/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-600 hover:text-white">Restore Pre-Loaded Backup Dataset</button>
           </div>
         </div>
+
+        <!-- RECYCLE BIN (ALL DELETED ITEMS) -->
+        <div class="lg:col-span-2 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-extrabold text-rose-600 dark:text-rose-400">Recycle Bin (Deleted Records Backup)</h3>
+              <p class="text-[11px] text-slate-500">All deleted Job Cards, Quotations, Spare Parts, Labor, Raw Materials, Purchase Orders &amp; Expenses are saved here and synced with Firebase Cloud.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="recycleBinCountBadge" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400">0 Items</span>
+              <button type="button" onclick="emptyRecycleBin()" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-600/15 text-rose-600 dark:text-rose-400 hover:bg-rose-600 hover:text-white">Empty Recycle Bin</button>
+            </div>
+          </div>
+          <div id="settingsRecycleBinTable" class="overflow-x-auto"></div>
+        </div>
       </div>
     </section>
 
@@ -1470,7 +1489,12 @@
 
       d.jobCards = Array.isArray(d.jobCards) ? d.jobCards : [];
       d.quotations = Array.isArray(d.quotations) ? d.quotations : [];
-      d.inventory = Array.isArray(d.inventory) ? d.inventory : [];
+      d.inventory = Array.isArray(d.inventory) ? d.inventory.map(p => ({
+        ...p,
+        buyPrice: Number(p.buyPrice) || 0,
+        salePrice: Number(p.salePrice !== undefined ? p.salePrice : p.price) || 0,
+        price: Number(p.salePrice !== undefined ? p.salePrice : p.price) || 0
+      })) : [];
       d.services = Array.isArray(d.services) ? d.services : [];
       d.rawMaterials = Array.isArray(d.rawMaterials) ? d.rawMaterials : [
         { id: "RAW-001", code: "RAW-CW", name: "Cotton Waste", category: "Consumables", price: 300, qty: 20, reorder: 5 },
@@ -1481,6 +1505,7 @@
       d.staff = Array.isArray(d.staff) ? d.staff : [];
       d.expenses = Array.isArray(d.expenses) ? d.expenses : [];
       d.purchaseOrders = Array.isArray(d.purchaseOrders) ? d.purchaseOrders : [];
+      d.recycleBin = Array.isArray(d.recycleBin) ? d.recycleBin : [];
       d.cashbookOpening = d.cashbookOpening || { "2026-11-22": 15000 };
       return d;
     }
@@ -1542,6 +1567,7 @@
       merged.staff = mergeById(localNorm.staff, merged.staff, "id");
       merged.expenses = mergeById(localNorm.expenses, merged.expenses, "id");
       merged.purchaseOrders = mergeById(localNorm.purchaseOrders, merged.purchaseOrders, "id");
+      merged.recycleBin = mergeById(localNorm.recycleBin, merged.recycleBin, "binId");
       return merged;
     }
 
@@ -1956,14 +1982,18 @@
       );
       if (existing) {
         existing.qty = (Number(existing.qty) || 0) + (Number(po.qty) || 0);
+        if (Number(po.unitCost) > 0) existing.buyPrice = Number(po.unitCost);
         existing._updatedAt = new Date().toISOString();
       } else {
+        const saleP = po.unitCost ? Math.round(po.unitCost * 1.25) : 0;
         appData.inventory.unshift({
           id: "PRT-" + Date.now(),
           code: po.code || ("PRT-" + Math.floor(100 + Math.random() * 900)),
           name: po.name,
           category: "General",
-          price: po.unitCost ? Math.round(po.unitCost * 1.25) : 0,
+          buyPrice: Number(po.unitCost) || 0,
+          salePrice: saleP,
+          price: saleP,
           qty: Number(po.qty) || 1,
           reorder: 4,
           _updatedAt: new Date().toISOString()
@@ -1972,14 +2002,18 @@
       persistData();
       renderCatalogTables();
       renderDashboard();
-      showToast(po.id + " marked Received & Stock updated!");
+      showToast(po.id + " marked Received & Stock/Buy Price updated!");
     }
 
     function deletePurchaseOrder(poId) {
-      if (!confirm("Delete Purchase Order " + poId + "?")) return;
+      if (!confirm("Move Purchase Order " + poId + " to Recycle Bin?")) return;
+      const po = appData.purchaseOrders.find(x => x.id === poId);
+      if (po) moveToRecycleBin("Purchase Order", `${po.id} • ${po.supplier || ""} • ${po.name || ""} (x${po.qty || 0})`, po);
       appData.purchaseOrders = appData.purchaseOrders.filter(x => x.id !== poId);
       persistData();
       renderPurchaseOrders();
+      renderRecycleBin();
+      showToast("Moved " + poId + " to Settings Recycle Bin");
     }
 
     function renderPurchaseOrders() {
@@ -2222,12 +2256,15 @@
         if (!desc) return;
         const exists = appData.inventory.some(p => (p.name || "").trim().toLowerCase() === desc.toLowerCase());
         if (!exists) {
+          const spVal = Number(item.price) || 0;
           appData.inventory.push({
             id: "PRT-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
             code: "PRT-" + (appData.inventory.length + 1),
             name: desc,
             category: "Auto-Added Part",
-            price: Number(item.price) || 0,
+            buyPrice: 0,
+            salePrice: spVal,
+            price: spVal,
             qty: 10,
             reorder: 3
           });
@@ -2719,12 +2756,15 @@
     }
 
     function deleteJobCard(id) {
-      if (!confirm("Delete Job Card " + id + "?")) return;
+      if (!confirm("Move Job Card " + id + " to Recycle Bin?")) return;
+      const item = appData.jobCards.find(j => j.id === id);
+      if (item) moveToRecycleBin("Job Card", `${item.id} • ${item.vehNo || ""} • ${item.custName || ""}`, item);
       appData.jobCards = appData.jobCards.filter(j => j.id !== id);
       persistData();
       renderJobsList();
       renderDashboard();
-      showToast("Deleted " + id);
+      renderRecycleBin();
+      showToast("Moved " + id + " to Settings Recycle Bin");
     }
 
     function shareActiveJob(channel) {
@@ -3076,11 +3116,14 @@
     }
 
     function deleteQuotation(id) {
-      if (!confirm("Delete Quotation " + id + "?")) return;
+      if (!confirm("Move Quotation " + id + " to Recycle Bin?")) return;
+      const item = appData.quotations.find(q => q.id === id);
+      if (item) moveToRecycleBin("Quotation", `${item.id} • ${item.vehNo || ""} • ${item.custName || ""}`, item);
       appData.quotations = appData.quotations.filter(q => q.id !== id);
       persistData();
       renderQuotesList();
-      showToast("Deleted " + id);
+      renderRecycleBin();
+      showToast("Moved " + id + " to Settings Recycle Bin");
     }
 
     function convertQuoteToJob() {
@@ -3150,19 +3193,32 @@
       const type = document.getElementById("catNewType").value;
       const code = document.getElementById("catNewCode").value.trim();
       const name = document.getElementById("catNewName").value.trim();
-      const price = Number(document.getElementById("catNewPrice").value) || 0;
+      const buyPrice = Number(document.getElementById("catNewBuyPrice")?.value) || 0;
+      const salePrice = Number(document.getElementById("catNewPrice").value) || 0;
       const qty = Number(document.getElementById("catNewQty").value) || 0;
       if (!name) return showToast("Please enter Item / Service Name");
 
       if (type === "Part") {
-        appData.inventory.unshift({ id: "PRT-" + Date.now(), code: code || ("PRT-" + (appData.inventory.length + 1)), name, category: "General", price, qty, reorder: 4 });
+        appData.inventory.unshift({
+          id: "PRT-" + Date.now(),
+          code: code || ("PRT-" + (appData.inventory.length + 1)),
+          name,
+          category: "General",
+          buyPrice,
+          salePrice,
+          price: salePrice,
+          qty,
+          reorder: 4,
+          _updatedAt: new Date().toISOString()
+        });
       } else if (type === "Labor") {
-        appData.services.unshift({ id: "SRV-" + Date.now(), code: code || ("LBR-" + (appData.services.length + 1)), name, category: "Service", hours: 1, rate: price });
+        appData.services.unshift({ id: "SRV-" + Date.now(), code: code || ("LBR-" + (appData.services.length + 1)), name, category: "Service", hours: 1, rate: salePrice });
       } else {
-        appData.rawMaterials.unshift({ id: "RAW-" + Date.now(), code: code || ("RAW-" + (appData.rawMaterials.length + 1)), name, category: "Consumables", price, qty, reorder: 4 });
+        appData.rawMaterials.unshift({ id: "RAW-" + Date.now(), code: code || ("RAW-" + (appData.rawMaterials.length + 1)), name, category: "Consumables", buyPrice, salePrice, price: salePrice, qty, reorder: 4 });
       }
       document.getElementById("catNewCode").value = "";
       document.getElementById("catNewName").value = "";
+      if (document.getElementById("catNewBuyPrice")) document.getElementById("catNewBuyPrice").value = "0";
       document.getElementById("catNewPrice").value = "0";
       persistData();
       renderCatalogTables();
@@ -3171,7 +3227,19 @@
 
     function updateCatalogField(type, idx, field, val) {
       if (type === "Part" && appData.inventory[idx]) {
-        appData.inventory[idx][field] = (field === "price" || field === "qty") ? (Number(val) || 0) : val;
+        const num = Number(val) || 0;
+        if (field === "buyPrice") {
+          appData.inventory[idx].buyPrice = num;
+        } else if (field === "salePrice" || field === "price") {
+          appData.inventory[idx].salePrice = num;
+          appData.inventory[idx].price = num;
+        } else if (field === "qty") {
+          appData.inventory[idx].qty = num;
+        } else {
+          appData.inventory[idx][field] = val;
+        }
+        appData.inventory[idx]._updatedAt = new Date().toISOString();
+        renderCatalogTables();
       } else if (type === "Labor" && appData.services[idx]) {
         appData.services[idx][field] = field === "rate" ? (Number(val) || 0) : val;
       } else if (type === "Raw" && appData.rawMaterials[idx]) {
@@ -3182,13 +3250,24 @@
     }
 
     function deleteCatalogItem(type, idx) {
-      if (!confirm("Delete this item from database?")) return;
-      if (type === "Part") appData.inventory.splice(idx, 1);
-      else if (type === "Labor") appData.services.splice(idx, 1);
-      else appData.rawMaterials.splice(idx, 1);
+      if (!confirm("Move this item to Recycle Bin?")) return;
+      if (type === "Part" && appData.inventory[idx]) {
+        const item = appData.inventory[idx];
+        moveToRecycleBin("Spare Part", `${item.code || ""} • ${item.name} (Buy: ${item.buyPrice || 0}, Sale: ${item.salePrice ?? item.price ?? 0})`, item);
+        appData.inventory.splice(idx, 1);
+      } else if (type === "Labor" && appData.services[idx]) {
+        const item = appData.services[idx];
+        moveToRecycleBin("Labor Service", `${item.code || ""} • ${item.name}`, item);
+        appData.services.splice(idx, 1);
+      } else if (appData.rawMaterials[idx]) {
+        const item = appData.rawMaterials[idx];
+        moveToRecycleBin("Raw Material", `${item.code || ""} • ${item.name}`, item);
+        appData.rawMaterials.splice(idx, 1);
+      }
       persistData();
       renderCatalogTables();
-      showToast("Item removed");
+      renderRecycleBin();
+      showToast("Moved item to Settings Recycle Bin");
     }
 
     function renderCatalogTables() {
@@ -3197,20 +3276,34 @@
       const raws = appData.rawMaterials.map((r, idx) => ({ ...r, _idx: idx })).filter(r => !lowOnly || (Number(r.qty) <= Number(r.reorder || 4)));
 
       document.getElementById("tblCatalogParts").innerHTML = `
-        <table class="w-full text-xs text-left min-w-[560px]">
+        <table class="w-full text-xs text-left min-w-[680px]">
           <thead class="text-[11px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
-            <tr><th class="py-2 pr-2">Code</th><th class="py-2 px-2">Part Name</th><th class="py-2 px-2 w-28">Price (LKR)</th><th class="py-2 px-2 w-24">Stock Qty</th><th class="py-2 pl-2 w-12"></th></tr>
+            <tr>
+              <th class="py-2 pr-2">Code</th>
+              <th class="py-2 px-2">Part Name</th>
+              <th class="py-2 px-2 w-28 text-right">Buy Price (LKR)</th>
+              <th class="py-2 px-2 w-28 text-right">Sale Price (LKR)</th>
+              <th class="py-2 px-2 w-24 text-right">Profit</th>
+              <th class="py-2 px-2 w-24 text-right">Stock Qty</th>
+              <th class="py-2 pl-2 w-12"></th>
+            </tr>
           </thead>
           <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
-            ${parts.map(p => `
+            ${parts.map(p => {
+              const buy = Number(p.buyPrice) || 0;
+              const sale = Number(p.salePrice !== undefined ? p.salePrice : p.price) || 0;
+              const profit = sale - buy;
+              return `
               <tr>
                 <td class="py-1.5 pr-2 font-mono text-[11px]">${p.code || "-"}</td>
                 <td class="py-1.5 px-2"><input type="text" value="${(p.name||"").replace(/"/g,'&quot;')}" onchange="updateCatalogField('Part', ${p._idx}, 'name', this.value)" class="w-full px-2 py-1 rounded bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold" /></td>
-                <td class="py-1.5 px-2"><input type="number" value="${p.price||0}" onchange="updateCatalogField('Part', ${p._idx}, 'price', this.value)" class="w-full px-2 py-1 rounded text-right bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold" /></td>
+                <td class="py-1.5 px-2"><input type="number" value="${buy}" onchange="updateCatalogField('Part', ${p._idx}, 'buyPrice', this.value)" class="w-full px-2 py-1 rounded text-right bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold text-amber-600 dark:text-amber-400" /></td>
+                <td class="py-1.5 px-2"><input type="number" value="${sale}" onchange="updateCatalogField('Part', ${p._idx}, 'salePrice', this.value)" class="w-full px-2 py-1 rounded text-right bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-emerald-600 dark:text-emerald-400" /></td>
+                <td class="py-1.5 px-2 text-right font-bold ${profit >= 0 ? 'text-blue-600 dark:text-blue-400' : 'text-rose-500'}">${fmtLkr(profit)}</td>
                 <td class="py-1.5 px-2"><input type="number" value="${p.qty||0}" onchange="updateCatalogField('Part', ${p._idx}, 'qty', this.value)" class="w-full px-2 py-1 rounded text-right bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold ${(Number(p.qty)<=Number(p.reorder||4))?'text-rose-500':''}" /></td>
                 <td class="py-1.5 pl-2 text-right"><button type="button" onclick="deleteCatalogItem('Part', ${p._idx})" class="px-2 py-1 rounded bg-rose-600/15 text-rose-600 font-bold">&times;</button></td>
-              </tr>
-            `).join("")}
+              </tr>`;
+            }).join("")}
           </tbody>
         </table>
       `;
@@ -3384,9 +3477,105 @@
     }
 
     function deleteExpense(id) {
+      const exp = appData.expenses.find(e => e.id === id);
+      if (exp) moveToRecycleBin("Expense", `${exp.date || ""} • ${exp.category || ""} • ${exp.desc || ""} (${fmtLkr(exp.amount)})`, exp);
       appData.expenses = appData.expenses.filter(e => e.id !== id);
       persistData();
       renderCashbookView();
+      renderRecycleBin();
+      showToast("Expense moved to Settings Recycle Bin");
+    }
+
+    function moveToRecycleBin(type, label, itemObj) {
+      if (!itemObj) return;
+      if (!Array.isArray(appData.recycleBin)) appData.recycleBin = [];
+      appData.recycleBin.unshift({
+        binId: "BIN-" + Date.now() + "-" + Math.floor(Math.random() * 10000),
+        type: type,
+        label: label || "-",
+        deletedAt: new Date().toLocaleString(),
+        _updatedAt: new Date().toISOString(),
+        data: JSON.parse(JSON.stringify(itemObj))
+      });
+    }
+
+    function restoreFromRecycleBin(binId) {
+      const idx = (appData.recycleBin || []).findIndex(x => x.binId === binId);
+      if (idx === -1) return;
+      const entry = appData.recycleBin[idx];
+      const collectionMap = {
+        "Job Card": "jobCards",
+        "Quotation": "quotations",
+        "Spare Part": "inventory",
+        "Labor Service": "services",
+        "Raw Material": "rawMaterials",
+        "Purchase Order": "purchaseOrders",
+        "Expense": "expenses"
+      };
+      const targetKey = collectionMap[entry.type];
+      if (targetKey && Array.isArray(appData[targetKey])) {
+        entry.data._updatedAt = new Date().toISOString();
+        appData[targetKey].unshift(entry.data);
+      }
+      appData.recycleBin.splice(idx, 1);
+      persistData();
+      renderAllViews();
+      renderRecycleBin();
+      showToast("Restored " + entry.type + ": " + entry.label);
+    }
+
+    function permanentDeleteFromBin(binId) {
+      if (!confirm("Permanently delete this record from Recycle Bin? This cannot be undone.")) return;
+      appData.recycleBin = (appData.recycleBin || []).filter(x => x.binId !== binId);
+      persistData();
+      renderRecycleBin();
+      showToast("Permanently deleted from Recycle Bin");
+    }
+
+    function emptyRecycleBin() {
+      if (!(appData.recycleBin || []).length) return showToast("Recycle Bin is already empty");
+      if (!confirm("Permanently delete ALL items in the Recycle Bin?")) return;
+      appData.recycleBin = [];
+      persistData();
+      renderRecycleBin();
+      showToast("Recycle Bin emptied");
+    }
+
+    function renderRecycleBin() {
+      const el = document.getElementById("settingsRecycleBinTable");
+      const badge = document.getElementById("recycleBinCountBadge");
+      const list = appData.recycleBin || [];
+      if (badge) badge.textContent = list.length + (list.length === 1 ? " Item" : " Items");
+      if (!el) return;
+      if (!list.length) {
+        el.innerHTML = `<div class="text-xs text-slate-400 py-4 text-center">Recycle Bin is empty. Deleted records will appear here automatically.</div>`;
+        return;
+      }
+      el.innerHTML = `
+        <table class="w-full text-xs text-left min-w-[600px]">
+          <thead class="text-[11px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
+            <tr>
+              <th class="py-2 pr-2">Record Type</th>
+              <th class="py-2 px-2">Deleted Item Details</th>
+              <th class="py-2 px-2">Deleted Date &amp; Time</th>
+              <th class="py-2 pl-2 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+            ${list.map(entry => `
+              <tr>
+                <td class="py-2 pr-2 font-bold text-rose-500">${entry.type}</td>
+                <td class="py-2 px-2 font-semibold">${(entry.label || "-").replace(/</g, "&lt;")}</td>
+                <td class="py-2 px-2 text-slate-500">${entry.deletedAt || "-"}</td>
+                <td class="py-2 pl-2 text-right space-x-1">
+                  <button type="button" onclick="restoreFromRecycleBin('${entry.binId}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold">Restore</button>
+                  <button type="button" onclick="permanentDeleteFromBin('${entry.binId}')" class="px-2.5 py-1 rounded-lg bg-rose-600/15 text-rose-600 hover:bg-rose-600 hover:text-white font-bold">Delete</button>
+                </td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      `;
     }
 
     function renderCashbookView() {
@@ -3549,6 +3738,7 @@
     // 10. SETTINGS, LOGO EDITOR & JSON BACKUP
     // =========================================================================
     function loadSettingsForm() {
+      renderRecycleBin();
       const s = appData.workshopSettings;
       document.getElementById("setName").value = s.name || "";
       document.getElementById("setTagline").value = s.tagline || "";
@@ -4150,6 +4340,7 @@
       renderCustomersTable();
       renderStaffView();
       renderCashbookView();
+      renderRecycleBin();
     }
 
     window.addEventListener("DOMContentLoaded", () => {
@@ -4161,56 +4352,6 @@
         lockEntireSystem();
       }
     });
-
-    // 1. Delete pannum pothu Recycle Bin-kku anuppura function
-function moveToRecycleBin(itemId) {
-    let activeItems = JSON.parse(localStorage.getItem('myItems')) || [];
-    let recycleBin = JSON.parse(localStorage.getItem('recycleBin')) || [];
-
-    // Delete panna vendiya item-ai kandupidikkirom
-    const itemToDelete = activeItems.find(item => item.id === itemId);
-    
-    if (itemToDelete) {
-        // Delete panna date/time add panrom
-        itemToDelete.deletedAt = new Date().toLocaleString(); 
-        
-        // Recycle bin-la save panrom
-        recycleBin.push(itemToDelete);
-        localStorage.setItem('recycleBin', JSON.stringify(recycleBin));
-
-        // Main list-la irunthu remove panrom
-        activeItems = activeItems.filter(item => item.id !== itemId);
-        localStorage.setItem('myItems', JSON.stringify(activeItems));
-        
-        alert("Moved to Settings > Recycle Bin!");
-    }
-}
-
-// 2. Settings > Recycle Bin-la irunthu Restore panra function
-function restoreItem(itemId) {
-    let activeItems = JSON.parse(localStorage.getItem('myItems')) || [];
-    let recycleBin = JSON.parse(localStorage.getItem('recycleBin')) || [];
-
-    const itemToRestore = recycleBin.find(item => item.id === itemId);
-
-    if (itemToRestore) {
-        delete itemToRestore.deletedAt; // Deleted time-ai remove panrom
-        activeItems.push(itemToRestore);
-        localStorage.setItem('myItems', JSON.stringify(activeItems));
-
-        recycleBin = recycleBin.filter(item => item.id !== itemId);
-        localStorage.setItem('recycleBin', JSON.stringify(recycleBin));
-        
-        alert("Restored successfully!");
-    }
-}
-
-// 3. Permanent-aa delete panra function
-function deleteForever(itemId) {
-    let recycleBin = JSON.parse(localStorage.getItem('recycleBin')) || [];
-    recycleBin = recycleBin.filter(item => item.id !== itemId);
-    localStorage.setItem('recycleBin', JSON.stringify(recycleBin));
-}
   </script>
 </body>
 </html>
