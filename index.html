@@ -4161,6 +4161,56 @@
         lockEntireSystem();
       }
     });
+
+    // 1. Delete pannum pothu Recycle Bin-kku anuppura function
+function moveToRecycleBin(itemId) {
+    let activeItems = JSON.parse(localStorage.getItem('myItems')) || [];
+    let recycleBin = JSON.parse(localStorage.getItem('recycleBin')) || [];
+
+    // Delete panna vendiya item-ai kandupidikkirom
+    const itemToDelete = activeItems.find(item => item.id === itemId);
+    
+    if (itemToDelete) {
+        // Delete panna date/time add panrom
+        itemToDelete.deletedAt = new Date().toLocaleString(); 
+        
+        // Recycle bin-la save panrom
+        recycleBin.push(itemToDelete);
+        localStorage.setItem('recycleBin', JSON.stringify(recycleBin));
+
+        // Main list-la irunthu remove panrom
+        activeItems = activeItems.filter(item => item.id !== itemId);
+        localStorage.setItem('myItems', JSON.stringify(activeItems));
+        
+        alert("Moved to Settings > Recycle Bin!");
+    }
+}
+
+// 2. Settings > Recycle Bin-la irunthu Restore panra function
+function restoreItem(itemId) {
+    let activeItems = JSON.parse(localStorage.getItem('myItems')) || [];
+    let recycleBin = JSON.parse(localStorage.getItem('recycleBin')) || [];
+
+    const itemToRestore = recycleBin.find(item => item.id === itemId);
+
+    if (itemToRestore) {
+        delete itemToRestore.deletedAt; // Deleted time-ai remove panrom
+        activeItems.push(itemToRestore);
+        localStorage.setItem('myItems', JSON.stringify(activeItems));
+
+        recycleBin = recycleBin.filter(item => item.id !== itemId);
+        localStorage.setItem('recycleBin', JSON.stringify(recycleBin));
+        
+        alert("Restored successfully!");
+    }
+}
+
+// 3. Permanent-aa delete panra function
+function deleteForever(itemId) {
+    let recycleBin = JSON.parse(localStorage.getItem('recycleBin')) || [];
+    recycleBin = recycleBin.filter(item => item.id !== itemId);
+    localStorage.setItem('recycleBin', JSON.stringify(recycleBin));
+}
   </script>
 </body>
 </html>
